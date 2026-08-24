@@ -8,10 +8,9 @@ using namespace std;
 
 const int WIDTH = 40;
 const int HEIGHT = 20;
+const int NUM_SNAKES = 2;
 
-int score = 0;
-int applesEaten = 0;
-int bombsHit = 0;
+int loser = 0; // 1 = Player 1, 2 = Player 2, 3 = Both (Draw)
 bool gameOver = false;
 
 struct Point
@@ -26,12 +25,18 @@ class Snake
 public:
     vector<Point> body;
     char dir;
+    int score;
+    int applesEaten;
+    int bombsHit;
 
     Snake()
     {
         // start with ONLY head
         body.push_back({WIDTH / 2, HEIGHT / 2});
         dir = 'R';
+        score = 0;
+        applesEaten = 0;
+        bombsHit = 0;
     }
 
     void move()
@@ -58,7 +63,7 @@ public:
 class Game
 {
 public:
-    Snake snake;
+    vector<Snake> snakes;
     vector<Point> fruits, rocks, bombs;
 
     string HEAD = "🐍", BODY = "🟩", FRUIT = "🍎", ROCK = "🪨", BOMB = "💣", WALL = "🟥", EMPTY = "  ";
@@ -67,6 +72,24 @@ public:
     {
         SetConsoleOutputCP(65001);
         srand(time(0));
+        for (int i = 0; i < NUM_SNAKES; i++)
+        {
+            Snake s;
+            if (i == 0)
+            {
+                // Start Player 1 on the left side, moving right
+                s.body[0] = {WIDTH / 3, HEIGHT / 2};
+                s.dir = 'R';
+            }
+            else if (i == 1)
+            {
+                // Start Player 2 on the right side, moving left
+                s.body.clear();
+                s.body.push_back({2 * WIDTH / 3, HEIGHT / 2});
+                s.dir = 'L';
+            }
+            snakes.push_back(s);
+        }
         spawn(fruits, 6);
         spawn(rocks, 3);
         spawn(bombs, 3);
@@ -74,8 +97,12 @@ public:
 
     bool occupied(Point p)
     {
-        return find(snake.body.begin(), snake.body.end(), p) != snake.body.end() ||
-               find(fruits.begin(), fruits.end(), p) != fruits.end() ||
+        for (const auto &s : snakes)
+        {
+            if (find(s.body.begin(), s.body.end(), p) != s.body.end())
+                return true;
+        }
+        return find(fruits.begin(), fruits.end(), p) != fruits.end() ||
                find(rocks.begin(), rocks.end(), p) != rocks.end() ||
                find(bombs.begin(), bombs.end(), p) != bombs.end();
     }
@@ -97,7 +124,7 @@ public:
         COORD c = {0, 0};
         SetConsoleCursorPosition(GetStdHandle(STD_OUTPUT_HANDLE), c);
 
-        cout << "Score: " << score << "\n";
+        cout << "Player 1 Score: " << snakes[0].score << "   |   Player 2 Score: " << snakes[1].score << "       \n";
 
         for (int y = 0; y < HEIGHT; y++)
         {
@@ -110,16 +137,33 @@ public:
                     cout << WALL;
                     continue;
                 }
-                if (p == snake.body[0])
+                
+                bool drawnHead = false;
+                for (const auto &s : snakes)
                 {
-                    cout << HEAD;
-                    continue;
+                    if (p == s.body[0])
+                    {
+                        cout << HEAD;
+                        drawnHead = true;
+                        break;
+                    }
                 }
-                if (find(snake.body.begin() + 1, snake.body.end(), p) != snake.body.end())
+                if (drawnHead)
+                    continue;
+
+                bool drawnBody = false;
+                for (const auto &s : snakes)
                 {
-                    cout << BODY;
-                    continue;
+                    if (find(s.body.begin() + 1, s.body.end(), p) != s.body.end())
+                    {
+                        cout << BODY;
+                        drawnBody = true;
+                        break;
+                    }
                 }
+                if (drawnBody)
+                    continue;
+
                 if (find(fruits.begin(), fruits.end(), p) != fruits.end())
                 {
                     cout << FRUIT;
@@ -148,58 +192,105 @@ public:
             char k = toupper(_getch());
             if (k == 'X')
                 gameOver = true;
-            if (k == 'W' && snake.dir != 'D')
-                snake.dir = 'U';
-            if (k == 'S' && snake.dir != 'U')
-                snake.dir = 'D';
-            if (k == 'A' && snake.dir != 'R')
-                snake.dir = 'L';
-            if (k == 'D' && snake.dir != 'L')
-                snake.dir = 'R';
+            for (auto &snake : snakes)
+            {
+                if (k == 'W' && snake.dir != 'D')
+                    snake.dir = 'U';
+                if (k == 'S' && snake.dir != 'U')
+                    snake.dir = 'D';
+                if (k == 'A' && snake.dir != 'R')
+                    snake.dir = 'L';
+                if (k == 'D' && snake.dir != 'L')
+                    snake.dir = 'R';
+            }
         }
     }
 
     void logic()
     {
-        snake.move();
-        Point head = snake.body[0];
-
-        if (snake.hitSelf() || snake.hitWall())
+        for (auto &snake : snakes)
         {
-            gameOver = true;
+            snake.move();
+        }
+
+        vector<bool> dead(NUM_SNAKES, false);
+        for (int i = 0; i < NUM_SNAKES; i++)
+        {
+            auto &s = snakes[i];
+            Point head = s.body[0];
+
+            if (s.hitSelf() || s.hitWall())
+            {
+                dead[i] = true;
+            }
+
+            if (find(rocks.begin(), rocks.end(), head) != rocks.end())
+            {
+                dead[i] = true;
+            }
+
+            for (int j = 0; j < NUM_SNAKES; j++)
+            {
+                if (i != j)
+                {
+                    if (find(snakes[j].body.begin(), snakes[j].body.end(), head) != snakes[j].body.end())
+                    {
+                        dead[i] = true;
+                    }
+                }
+            }
+        }
+
+        bool anyDead = false;
+        for (int i = 0; i < NUM_SNAKES; i++)
+        {
+            if (dead[i])
+            {
+                anyDead = true;
+                gameOver = true;
+            }
+        }
+
+        if (gameOver)
+        {
+            if (dead[0] && dead[1])
+                loser = 3;
+            else if (dead[0])
+                loser = 1;
+            else if (dead[1])
+                loser = 2;
             return;
         }
 
-        if (find(rocks.begin(), rocks.end(), head) != rocks.end())
+        for (int i = 0; i < NUM_SNAKES; i++)
         {
-            gameOver = true;
-            return;
-        }
+            auto &snake = snakes[i];
+            Point head = snake.body[0];
 
-        // BOMB HIT SHRINK WORKS NOW ✅
-        auto b = find(bombs.begin(), bombs.end(), head);
-        if (b != bombs.end())
-        {
-            bombsHit++;
-            score -= 20;
-            if (score < 0)
-                score = 0;
+            auto b = find(bombs.begin(), bombs.end(), head);
+            if (b != bombs.end())
+            {
+                snake.bombsHit++;
+                snake.score -= 20;
+                if (snake.score < 0)
+                    snake.score = 0;
 
-            if (snake.body.size() > 1)
-                snake.body.pop_back(); // shrink
+                if (snake.body.size() > 1)
+                    snake.body.pop_back();
 
-            bombs.erase(b);
-            spawn(bombs, 1);
-        }
+                bombs.erase(b);
+                spawn(bombs, 1);
+            }
 
-        auto f = find(fruits.begin(), fruits.end(), head);
-        if (f != fruits.end())
-        {
-            applesEaten++;
-            score += 10;
-            snake.grow();
-            fruits.erase(f);
-            spawn(fruits, 1);
+            auto f = find(fruits.begin(), fruits.end(), head);
+            if (f != fruits.end())
+            {
+                snake.applesEaten++;
+                snake.score += 10;
+                snake.grow();
+                fruits.erase(f);
+                spawn(fruits, 1);
+            }
         }
     }
 
@@ -215,9 +306,18 @@ public:
 
         system("cls");
         cout << "\n\n   💀 GAME OVER 💀\n\n";
-        cout << "🍎 Apples Eaten : " << applesEaten << "\n";
-        cout << "💣 Bombs Hit    : " << bombsHit << "\n";
-        cout << "🏆 Final Score  : " << score << "\n\n";
+        if (loser == 3)
+            cout << "   🤝 DRAW! Both players lost! 🤝\n\n";
+        else
+            cout << "   ❌ Player " << loser << " Lost! ❌\n\n";
+
+        for (int i = 0; i < NUM_SNAKES; i++)
+        {
+            cout << "--- Player " << i + 1 << " Stats ---\n";
+            cout << "🍎 Apples Eaten : " << snakes[i].applesEaten << "\n";
+            cout << "💣 Bombs Hit    : " << snakes[i].bombsHit << "\n";
+            cout << "🏆 Final Score  : " << snakes[i].score << "\n\n";
+        }
         cout << "Press any key to exit...";
         _getch();
     }
